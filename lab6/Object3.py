@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 import sys
 import os
@@ -10,7 +8,7 @@ import matplotlib
 matplotlib.use("TkAgg")
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.figure import Figure
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 
 
 def read_vector_from_clipboard(root):  # Читає вектор з системного буфера обміну
@@ -46,7 +44,6 @@ def main():
 
     vector, err = read_vector_from_clipboard(root)
     if err:
-        # Спробуємо прочитати з файлу-сигналу
         ready_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lab6_ready.tmp")
         if os.path.exists(ready_file):
             try:

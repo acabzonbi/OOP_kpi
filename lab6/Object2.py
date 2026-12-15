@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+
 import sys
 import os
 import random
@@ -49,7 +48,6 @@ def main():
     )
     header.pack(pady=(0, 8))
 
-    # Текстове поле з числами у кілька стовпчиків
     text = scrolledtext.ScrolledText(
         main_frame,
         wrap=tk.NONE,
@@ -84,11 +82,11 @@ def main():
     data_str = " ".join(f"{v:.10g}" for v in vector)
     root.clipboard_clear()
     root.clipboard_append(data_str)
-    root.update()  # щоб clipboard точно оновився
+    root.update()
 
     status.config(text="Дані записано в буфер обміну")
 
-    # Сигнал готовності для Lab6
+    # файл сигнал готовності для Lab6
     ready_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lab6_ready.tmp")
     try:
         with open(ready_file, "w", encoding="utf-8") as f:
