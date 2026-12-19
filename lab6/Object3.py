@@ -1,14 +1,53 @@
-
 import sys
-import os
+import socket
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-import matplotlib
-matplotlib.use("TkAgg")
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from matplotlib.figure import Figure
-#import matplotlib.pyplot as plt
+# matplotlib імпортуємо обережно: якщо його немає, повідомимо про це Lab6 станом «помилка»
+try:
+    import matplotlib
+    matplotlib.use("TkAgg")
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+    from matplotlib.figure import Figure
+    MPL_ERROR = None
+except Exception as e:
+    MPL_ERROR = e
+
+OBJECT_NAME = "Object3"
+
+# Стани, про які об'єкт повідомляє Lab6
+STATE_STARTED = "запущено"
+STATE_READY = "готово"
+STATE_ERROR = "помилка"
+
+
+class StatusClient:
+    """Надсилає Lab6 повідомлення про стан через TCP (localhost).
+    Якщо порт не передано (ручний запуск) - нічого не надсилає."""
+
+    def __init__(self, port, run_id, name):
+        self.run_id = run_id
+        self.name = name
+        self.sock = None
+        if port is not None:
+            try:
+                self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+            except OSError:
+                self.sock = None
+
+    @property
+    def connected(self):
+        return self.sock is not None
+
+    def send(self, state, detail=""):
+        if self.sock is None:
+            return
+        detail = str(detail).replace("\n", " ").replace("|", "/")
+        line = f"{self.run_id}|{self.name}|{state}|{detail}\n"
+        try:
+            self.sock.sendall(line.encode("utf-8"))
+        except OSError:
+            pass
 
 
 def read_vector_from_clipboard(root):  # Читає вектор з системного буфера обміну
@@ -33,7 +72,10 @@ def read_vector_from_clipboard(root):  # Читає вектор з систем
     return values, None
 
 
-def main():
+def run(client):
+    if MPL_ERROR is not None:
+        raise RuntimeError(f"не вдалося завантажити matplotlib: {MPL_ERROR}")
+
     root = tk.Tk()
     root.title("Графік y = f(x)")
     root.geometry("700x550+1050+80")
@@ -42,24 +84,14 @@ def main():
     main_frame = ttk.Frame(root, padding=8)
     main_frame.pack(fill=tk.BOTH, expand=True)
 
+    # Дані передаються лише через буфер обміну
     vector, err = read_vector_from_clipboard(root)
     if err:
-        ready_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lab6_ready.tmp")
-        if os.path.exists(ready_file):
-            try:
-                with open(ready_file, "r", encoding="utf-8") as f:
-                    lines = f.readlines()
-                    if len(lines) >= 2:
-                        text = lines[1]
-                        parts = text.replace(",", " ").split()
-                        vector = [float(p) for p in parts if p]
-            except Exception:
-                pass
-
-        if not vector:
+        client.send(STATE_ERROR, err)
+        if not client.connected:     # ручний запуск без Lab6 - показуємо помилку самі
             messagebox.showerror("Object3", err + "\n\nЗапустіть спочатку Object2 через Lab6.")
-            root.destroy()
-            sys.exit(1)
+        root.destroy()
+        sys.exit(1)
 
     n = len(vector)
     x = list(range(n))
@@ -105,8 +137,28 @@ def main():
     info.pack(pady=4)
 
     print(f"Object3: зчитано {n} значень, графік відображено")
+    client.send(STATE_READY, f"побудовано графік, {n} точок")
 
     root.mainloop()
+
+
+def main():
+    port = run_id = None
+    if len(sys.argv) == 3:
+        try:
+            port = int(sys.argv[1])
+            run_id = int(sys.argv[2])
+        except ValueError:
+            port = run_id = None
+
+    client = StatusClient(port, run_id, OBJECT_NAME)
+    client.send(STATE_STARTED)
+
+    try:
+        run(client)
+    except Exception as e:
+        client.send(STATE_ERROR, f"{type(e).__name__}: {e}")
+        raise
 
 
 if __name__ == "__main__":

@@ -1,33 +1,47 @@
-
 import sys
-import os
 import random
+import socket
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 
+OBJECT_NAME = "Object2"
 
-def main():
-    if len(sys.argv) != 4:
-        root = tk.Tk()
-        root.withdraw()
-        messagebox.showerror(
-            "Object2",
-            "Запускайте Object2 через Lab6.\n"
-            "Або python Object2.py <n> <Min> <Max>"
-        )
-        root.destroy()
-        sys.exit(1)
+# Стани, про які об'єкт повідомляє Lab6
+STATE_STARTED = "запущено"
+STATE_READY = "готово"
+STATE_ERROR = "помилка"
 
-    try:
-        n = int(sys.argv[1])
-        min_val = float(sys.argv[2])
-        max_val = float(sys.argv[3])
-        if n <= 0 or min_val >= max_val:
-            raise ValueError
-    except ValueError:
-        print("Некоректні параметри: n > 0, Min < Max")
-        sys.exit(1)
 
+class StatusClient:
+    """Надсилає Lab6 повідомлення про стан через TCP (localhost).
+    Якщо порт не передано (ручний запуск) - нічого не надсилає."""
+
+    def __init__(self, port, run_id, name):
+        self.run_id = run_id
+        self.name = name
+        self.sock = None
+        if port is not None:
+            try:
+                self.sock = socket.create_connection(("127.0.0.1", port), timeout=3)
+            except OSError:
+                self.sock = None
+
+    @property
+    def connected(self):
+        return self.sock is not None
+
+    def send(self, state, detail=""):
+        if self.sock is None:
+            return
+        detail = str(detail).replace("\n", " ").replace("|", "/")
+        line = f"{self.run_id}|{self.name}|{state}|{detail}\n"
+        try:
+            self.sock.sendall(line.encode("utf-8"))
+        except OSError:
+            pass
+
+
+def run(n, min_val, max_val, client):
     # Генерація вектора
     random.seed()
     vector = [random.uniform(min_val, max_val) for _ in range(n)]
@@ -84,20 +98,63 @@ def main():
     root.clipboard_append(data_str)
     root.update()
 
-    status.config(text="Дані записано в буфер обміну")
-
-    # файл сигнал готовності для Lab6
-    ready_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lab6_ready.tmp")
+    # Перевіряємо, що дані справді потрапили в буфер, і лише тоді повідомляємо «готово»
     try:
-        with open(ready_file, "w", encoding="utf-8") as f:
-            f.write("ready\n")
-            f.write(data_str)
-    except OSError:
-        pass
+        in_clipboard = root.clipboard_get()
+    except tk.TclError:
+        in_clipboard = None
+    if in_clipboard != data_str:
+        raise RuntimeError("не вдалося записати дані в буфер обміну")
 
-    print(f"Object2: згенеровано {n} чисел, записано в буфер обміну і {ready_file}")
+    status.config(text="Дані записано в буфер обміну")
+    print(f"Object2: згенеровано {n} чисел, записано в буфер обміну")
+
+    client.send(STATE_READY, f"{n} чисел записано в буфер обміну")
 
     root.mainloop()
+
+
+def main():
+    # Запуск: Object2.py <n> <Min> <Max> [<порт Lab6> <номер запуску>]
+    if len(sys.argv) not in (4, 6):
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(
+            "Object2",
+            "Запускайте Object2 через Lab6.\n"
+            "Або python Object2.py <n> <Min> <Max>"
+        )
+        root.destroy()
+        sys.exit(1)
+
+    port = run_id = None
+    if len(sys.argv) == 6:
+        try:
+            port = int(sys.argv[4])
+            run_id = int(sys.argv[5])
+        except ValueError:
+            port = run_id = None
+
+    client = StatusClient(port, run_id, OBJECT_NAME)
+    client.send(STATE_STARTED)
+
+    try:
+        n = int(sys.argv[1])
+        min_val = float(sys.argv[2])
+        max_val = float(sys.argv[3])
+        if n <= 0 or min_val >= max_val:
+            raise ValueError
+    except ValueError:
+        message = "Некоректні параметри: n > 0, Min < Max"
+        print(message)
+        client.send(STATE_ERROR, message)
+        sys.exit(1)
+
+    try:
+        run(n, min_val, max_val, client)
+    except Exception as e:
+        client.send(STATE_ERROR, f"{type(e).__name__}: {e}")
+        raise
 
 
 if __name__ == "__main__":
